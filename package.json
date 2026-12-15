@@ -1,0 +1,20 @@
+{
+  "name": "pulse-feed",
+  "version": "1.0.0",
+  "description": "Free, zero-dependency, auto-updating news aggregator for Tech, Streaming, and Finance.",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/run-tests.js"
+  },
+  "keywords": [
+    "news",
+    "rss",
+    "tech",
+    "streaming",
+    "finance",
+    "sse"
+  ],
+  "license": "MIT"
+}
