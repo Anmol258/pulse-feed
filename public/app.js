@@ -2,9 +2,12 @@ const STORAGE_KEYS = {
   theme: 'pulsefeed:theme',
   view: 'pulsefeed:view',
   bookmarks: 'pulsefeed:bookmarks',
+  mutedSources: 'pulsefeed:mutedSources',
+  seenStaticIds: 'pulsefeed:seenStaticIds',
 };
 
 const state = {
+  mode: 'unknown', // 'server' | 'static'
   category: 'all',
   query: '',
   sourceId: '',
@@ -12,17 +15,21 @@ const state = {
   view: localStorage.getItem(STORAGE_KEYS.view) || 'grid',
   theme: localStorage.getItem(STORAGE_KEYS.theme) || 'dark',
   articles: [],
+  allStaticArticles: [],
+  staticFeeds: [],
+  mutedSources: new Set(loadJsonArray(STORAGE_KEYS.mutedSources)),
   newIds: new Set(),
   nextUpdateAt: null,
   lastUpdatedAt: null,
   sseConnected: false,
+  staticOnline: true,
   loading: true,
-  bookmarks: loadBookmarks(),
+  bookmarks: loadJsonArray(STORAGE_KEYS.bookmarks),
 };
 
-function loadBookmarks() {
+function loadJsonArray(key) {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.bookmarks);
+    const raw = localStorage.getItem(key);
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed : [];
   } catch {
@@ -33,6 +40,14 @@ function loadBookmarks() {
 function saveBookmarks() {
   try {
     localStorage.setItem(STORAGE_KEYS.bookmarks, JSON.stringify(state.bookmarks));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function saveMutedSources() {
+  try {
+    localStorage.setItem(STORAGE_KEYS.mutedSources, JSON.stringify([...state.mutedSources]));
   } catch {
     // ignore storage quota errors
   }
@@ -68,6 +83,7 @@ const el = {
   customCategory: document.getElementById('customCategory'),
   customUrl: document.getElementById('customUrl'),
   addSourceError: document.getElementById('addSourceError'),
+  staticSourceNote: document.getElementById('staticSourceNote'),
 };
 
 function applyTheme(theme) {
@@ -103,6 +119,30 @@ function formatRelativeTime(iso) {
 }
 
 function updateLiveStatusDisplay() {
+  if (state.mode === 'static') {
+    el.pulseDot.classList.toggle('reconnecting', !state.staticOnline);
+    if (!state.staticOnline) {
+      el.liveStatusText.textContent = 'Offline · Cached';
+      return;
+    }
+    if (!state.nextUpdateAt) {
+      el.liveStatusText.textContent = 'Cloud · Auto-updates';
+      return;
+    }
+    const remainingMs = new Date(state.nextUpdateAt).getTime() - Date.now();
+    if (remainingMs <= 0) {
+      el.liveStatusText.textContent = state.lastUpdatedAt
+        ? `Cloud · Updated ${formatRelativeTime(state.lastUpdatedAt)}`
+        : 'Cloud · Auto-updates';
+      return;
+    }
+    const totalSec = Math.ceil(remainingMs / 1000);
+    const mins = Math.floor(totalSec / 60);
+    const secs = String(totalSec % 60).padStart(2, '0');
+    el.liveStatusText.textContent = `Cloud · Next in ${mins}:${secs}`;
+    return;
+  }
+
   el.pulseDot.classList.toggle('reconnecting', !state.sseConnected);
   if (!state.sseConnected) {
     el.liveStatusText.textContent = 'Reconnecting…';
@@ -317,8 +357,80 @@ function syncSourceFilterBanner() {
   }
 }
 
+function applyStaticFilters() {
+  const unmuted = state.allStaticArticles.filter((a) => !state.mutedSources.has(a.sourceId));
+  const counts = { all: unmuted.length, tech: 0, streaming: 0, finance: 0 };
+  for (const item of unmuted) {
+    if (Object.hasOwn(counts, item.category)) {
+      counts[item.category] += 1;
+    }
+  }
+  updateCounts(counts);
+
+  const q = state.query.trim().toLowerCase();
+  state.articles = unmuted
+    .filter((article) => {
+      if (state.category !== 'all' && article.category !== state.category) return false;
+      if (state.sourceId && article.sourceId !== state.sourceId) return false;
+      if (q) {
+        const haystack = `${article.title} ${article.summary} ${article.sourceName}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    })
+    .slice(0, 120);
+}
+
+async function fetchStaticNews({ detectNew = true } = {}) {
+  try {
+    const res = await fetch(`./data/news.json?t=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const incoming = Array.isArray(data.articles) ? data.articles : [];
+
+    if (detectNew && incoming.length > 0) {
+      const prevSeen = new Set(loadJsonArray(STORAGE_KEYS.seenStaticIds));
+      if (prevSeen.size > 0) {
+        const freshIds = incoming.filter((a) => !prevSeen.has(a.id)).map((a) => a.id);
+        if (freshIds.length > 0) {
+          state.newIds = new Set(freshIds);
+          showToast(freshIds.length);
+        }
+      }
+      try {
+        localStorage.setItem(
+          STORAGE_KEYS.seenStaticIds,
+          JSON.stringify(incoming.slice(0, 300).map((a) => a.id)),
+        );
+      } catch {
+        // ignore quota errors
+      }
+    }
+
+    state.allStaticArticles = incoming;
+    state.staticFeeds = Array.isArray(data.feeds) ? data.feeds : [];
+    state.lastUpdatedAt = data.lastUpdatedAt || null;
+    state.nextUpdateAt = data.nextUpdateAt || null;
+    state.staticOnline = true;
+    applyStaticFilters();
+    updateLiveStatusDisplay();
+    return true;
+  } catch {
+    state.staticOnline = false;
+    updateLiveStatusDisplay();
+    return false;
+  }
+}
+
 async function fetchArticles() {
   if (state.category === 'saved') {
+    state.loading = false;
+    renderArticles();
+    return;
+  }
+
+  if (state.mode === 'static') {
+    applyStaticFilters();
     state.loading = false;
     renderArticles();
     return;
@@ -331,7 +443,12 @@ async function fetchArticles() {
   params.set('limit', '120');
 
   try {
-    const res = await fetch(`/api/news?${params.toString()}`);
+    const res = await fetch(`./api/news?${params.toString()}`);
+    const contentType = res.headers.get('content-type') || '';
+    if (!res.ok || !contentType.includes('application/json')) {
+      throw new Error('API unavailable');
+    }
+    state.mode = 'server';
     const data = await res.json();
     state.articles = Array.isArray(data.articles) ? data.articles : [];
     state.lastUpdatedAt = data.lastUpdatedAt || null;
@@ -339,7 +456,10 @@ async function fetchArticles() {
     updateCounts(data.categoryCounts);
     updateLiveStatusDisplay();
   } catch {
-    // Keep existing articles if transient network error
+    if (state.mode === 'unknown') {
+      state.mode = 'static';
+      await fetchStaticNews({ detectNew: true });
+    }
   } finally {
     state.loading = false;
     renderArticles();
@@ -350,7 +470,12 @@ async function triggerManualRefresh() {
   el.refreshBtn.disabled = true;
   el.refreshBtn.classList.add('spinning');
   try {
-    const res = await fetch('/api/refresh', { method: 'POST' });
+    if (state.mode === 'static') {
+      await fetchStaticNews({ detectNew: true });
+      renderArticles();
+      return;
+    }
+    const res = await fetch('./api/refresh', { method: 'POST' });
     const data = await res.json();
     if (Array.isArray(data.newIds) && data.newIds.length > 0) {
       state.newIds = new Set(data.newIds);
@@ -371,10 +496,11 @@ function showToast(count) {
 let evtSource = null;
 
 function connectStream() {
+  if (state.mode === 'static') return;
   if (evtSource) {
     evtSource.close();
   }
-  evtSource = new EventSource('/api/stream');
+  evtSource = new EventSource('./api/stream');
 
   evtSource.addEventListener('connected', (event) => {
     state.sseConnected = true;
@@ -414,8 +540,21 @@ function connectStream() {
 }
 
 async function loadSourcesDrawer() {
+  if (state.mode === 'static') {
+    el.addSourceForm.hidden = true;
+    el.staticSourceNote.hidden = false;
+    const sources = state.staticFeeds.map((src) => ({
+      ...src,
+      enabled: !state.mutedSources.has(src.id),
+    }));
+    renderSourcesList(sources);
+    return;
+  }
+
+  el.addSourceForm.hidden = false;
+  el.staticSourceNote.hidden = true;
   try {
-    const res = await fetch('/api/sources');
+    const res = await fetch('./api/sources');
     const data = await res.json();
     const sources = Array.isArray(data.sources) ? data.sources : [];
     renderSourcesList(sources);
@@ -481,9 +620,21 @@ function renderSourcesList(sources) {
       toggleBtn.className = 'btn';
       toggleBtn.textContent = src.enabled ? 'Enabled' : 'Paused';
       toggleBtn.addEventListener('click', async () => {
+        if (state.mode === 'static') {
+          if (state.mutedSources.has(src.id)) {
+            state.mutedSources.delete(src.id);
+          } else {
+            state.mutedSources.add(src.id);
+          }
+          saveMutedSources();
+          await loadSourcesDrawer();
+          applyStaticFilters();
+          renderArticles();
+          return;
+        }
         toggleBtn.disabled = true;
         try {
-          await fetch(`/api/sources/${encodeURIComponent(src.id)}`, {
+          await fetch(`./api/sources/${encodeURIComponent(src.id)}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ enabled: !src.enabled }),
@@ -600,7 +751,7 @@ function setupEventListeners() {
     submitBtn.disabled = true;
 
     try {
-      const res = await fetch('/api/sources', {
+      const res = await fetch('./api/sources', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -627,27 +778,44 @@ function setupEventListeners() {
 }
 
 // Initialize app
-applyTheme(state.theme);
-applyView(state.view);
-updateCounts();
-setupEventListeners();
-renderArticles();
-fetchArticles();
-connectStream();
+async function initApp() {
+  applyTheme(state.theme);
+  applyView(state.view);
+  updateCounts();
+  setupEventListeners();
+  renderArticles();
+  await fetchArticles();
+  if (state.mode === 'server') {
+    connectStream();
+  }
+}
+
+initApp();
 
 // Refresh immediately when returning to the app on iOS/mobile
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
-    fetchArticles();
-    if (!evtSource || evtSource.readyState === EventSource.CLOSED) {
-      connectStream();
+    if (state.mode === 'static') {
+      fetchStaticNews({ detectNew: true }).then(() => renderArticles());
+    } else {
+      fetchArticles();
+      if (!evtSource || evtSource.readyState === EventSource.CLOSED) {
+        connectStream();
+      }
     }
   }
 });
 
+// Poll static cloud feed every 2 minutes so open tabs pick up GitHub Actions updates
+setInterval(() => {
+  if (state.mode === 'static') {
+    fetchStaticNews({ detectNew: true }).then(() => renderArticles());
+  }
+}, 120000);
+
 // Register PWA service worker
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js').catch(() => {});
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 
 // Update countdown & relative timestamps smoothly

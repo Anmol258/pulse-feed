@@ -1,11 +1,11 @@
-const CACHE_NAME = 'pulsefeed-shell-v1';
+const CACHE_NAME = 'pulsefeed-shell-v2';
 const SHELL_ASSETS = [
-  '/',
-  '/styles.css',
-  '/app.js',
-  '/manifest.webmanifest',
-  '/icon.svg',
-  '/apple-touch-icon.png',
+  './',
+  './styles.css',
+  './app.js',
+  './manifest.webmanifest',
+  './icon.svg',
+  './apple-touch-icon.png',
 ];
 
 self.addEventListener('install', (event) => {
@@ -35,8 +35,28 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
-  // Never intercept /api/ routes (including SSE /api/stream) or cross-origin requests
-  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) {
+  if (url.origin !== self.location.origin) {
+    return;
+  }
+
+  // Never intercept /api/ routes (including SSE /api/stream)
+  if (url.pathname.includes('/api/')) {
+    return;
+  }
+
+  // Always prefer fresh network for static news data JSON, fallback to cache if offline
+  if (url.pathname.endsWith('/data/news.json')) {
+    event.respondWith(
+      fetch(req)
+        .then((networkRes) => {
+          if (networkRes && networkRes.ok) {
+            const copy = networkRes.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+          }
+          return networkRes;
+        })
+        .catch(() => caches.match(req)),
+    );
     return;
   }
 

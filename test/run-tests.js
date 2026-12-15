@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { NewsAggregator } from '../src/aggregator.js';
+import { buildStaticSite } from '../src/build-static.js';
 import { parseHnAlgolia, parseRssOrAtom, sanitizeUrl } from '../src/parser.js';
 import { createServer } from '../src/server.js';
 
@@ -285,5 +289,40 @@ test('server: REST endpoints, static index, and SSE live connected/update events
   } finally {
     aggregator.stop();
     await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('build-static: generates self-contained static bundle with data/news.json and .nojekyll', async () => {
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'pulsefeed-static-'));
+  const feeds = [
+    { id: 'f-tech', name: 'Mock Tech', category: 'tech', type: 'rss', url: 'https://mock.local/tech.xml', enabled: true },
+  ];
+  const mockFetch = async () => ({
+    ok: true,
+    status: 200,
+    text: async () => RSS_SAMPLE,
+  });
+
+  try {
+    const aggregator = new NewsAggregator({ feeds, fetchFn: mockFetch, refreshIntervalMs: 900000 });
+    const result = await buildStaticSite({ aggregator, outDir: tmpDir });
+    assert.equal(result.totalArticles, 1);
+
+    const indexHtml = await readFile(path.join(tmpDir, 'index.html'), 'utf8');
+    assert.match(indexHtml, /PulseFeed/);
+
+    const manifestRaw = await readFile(path.join(tmpDir, 'manifest.webmanifest'), 'utf8');
+    assert.equal(JSON.parse(manifestRaw).display, 'standalone');
+
+    const nojekyll = await readFile(path.join(tmpDir, '.nojekyll'), 'utf8');
+    assert.equal(nojekyll, '');
+
+    const newsJson = JSON.parse(await readFile(path.join(tmpDir, 'data/news.json'), 'utf8'));
+    assert.equal(newsJson.staticMode, true);
+    assert.equal(newsJson.articles.length, 1);
+    assert.equal(newsJson.categoryCounts.tech, 1);
+    assert.equal(newsJson.feeds.length, 1);
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true });
   }
 });

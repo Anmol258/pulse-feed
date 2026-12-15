@@ -9,16 +9,16 @@
   <meta name="apple-mobile-web-app-title" content="PulseFeed" />
   <meta name="theme-color" id="themeColorMeta" content="#0b0e14" />
   <title>PulseFeed — Live Tech, Streaming &amp; Finance News</title>
-  <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
-  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="container topbar-inner">
       <div class="brand-group">
-        <a href="/" class="brand" aria-label="PulseFeed Home">
+        <a href="./" class="brand" aria-label="PulseFeed Home">
           <span class="brand-mark" aria-hidden="true">⚡</span>
           <span class="brand-name">PulseFeed</span>
         </a>
@@ -148,10 +148,14 @@
         <p id="addSourceError" class="form-error" hidden></p>
       </form>
 
+      <p id="staticSourceNote" class="drawer-subtitle" hidden>
+        Cloud static mode: you can pause/enable sources locally. Custom RSS additions require live server mode (Render or local).
+      </p>
+
       <div id="sourcesList" class="sources-list"></div>
     </div>
   </div>
 
-  <script type="module" src="/app.js"></script>
+  <script type="module" src="./app.js"></script>
 </body>
 </html>

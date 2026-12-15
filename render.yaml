@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: pulse-feed
+    runtime: node
+    plan: free
+    buildCommand: npm test
+    startCommand: npm start
+    healthCheckPath: /api/status
+    envVars:
+      - key: NODE_VERSION
+        value: '22'
+      - key: REFRESH_INTERVAL_MS
+        value: '180000'

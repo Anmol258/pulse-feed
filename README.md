@@ -26,9 +26,22 @@ PulseFeed is an installable iOS Progressive Web App (PWA) with safe-area support
 3. Tap **Share** (the square with an upward arrow) → **Add to Home Screen** → **Add**.
 4. Launch **PulseFeed** from your iPhone Home Screen for a full-screen, native-feeling app.
 
-### 2. Away from Home (Free Options)
-- **Tailscale (Free Personal Plan)**: Install Tailscale on both your computer and iPhone, then open `http://<tailscale-ip>:3000` in Safari from anywhere (including cellular data) and add to Home Screen.
-- **Free Cloud Node Hosting**: Push this Git repo to GitHub and deploy to a free Node.js host (such as Render) so your iPhone can connect over HTTPS from anywhere.
+### 2. Run 24/7 Without Your Laptop (100% Free)
+
+Choose either free cloud option so your iPhone works anywhere even when your laptop is off:
+
+#### Option A: GitHub Pages + GitHub Actions (Recommended — zero cold starts, no credit card)
+GitHub Actions fetches your free news feeds every ~15 minutes and deploys the static bundle to GitHub Pages automatically.
+1. Create a public GitHub repository and push this repo (`main` branch).
+2. On GitHub, open **Settings → Pages** and set **Source** to **GitHub Actions**.
+3. Wait ~1 minute for the **Deploy PulseFeed to GitHub Pages** workflow to finish.
+4. Open `https://<your-username>.github.io/<repo-name>/` in Safari on your iPhone and tap **Share → Add to Home Screen**.
+
+#### Option B: Render Free Tier (Live SSE + custom RSS feeds)
+Uses the included [`render.yaml`](render.yaml) blueprint to run the Node.js server in the cloud.
+1. Push this repo to GitHub.
+2. In Render, click **New → Blueprint**, select your repo, and deploy on the **Free** plan.
+3. Open your Render `https://...onrender.com` URL in Safari on your iPhone and tap **Share → Add to Home Screen**.
 
 ## Features
 
