@@ -48,6 +48,7 @@ const el = {
   sourcesBtn: document.getElementById('sourcesBtn'),
   themeToggle: document.getElementById('themeToggle'),
   themeIcon: document.getElementById('themeIcon'),
+  themeColorMeta: document.getElementById('themeColorMeta'),
   categoryTabs: document.getElementById('categoryTabs'),
   viewGridBtn: document.getElementById('viewGridBtn'),
   viewCompactBtn: document.getElementById('viewCompactBtn'),
@@ -73,6 +74,9 @@ function applyTheme(theme) {
   state.theme = theme === 'light' ? 'light' : 'dark';
   el.html.setAttribute('data-theme', state.theme);
   el.themeIcon.textContent = state.theme === 'light' ? '🌙' : '☀️';
+  if (el.themeColorMeta) {
+    el.themeColorMeta.content = state.theme === 'light' ? '#f4f6fa' : '#0b0e14';
+  }
   localStorage.setItem(STORAGE_KEYS.theme, state.theme);
 }
 
@@ -364,8 +368,13 @@ function showToast(count) {
   el.liveToast.hidden = false;
 }
 
+let evtSource = null;
+
 function connectStream() {
-  const evtSource = new EventSource('/api/stream');
+  if (evtSource) {
+    evtSource.close();
+  }
+  evtSource = new EventSource('/api/stream');
 
   evtSource.addEventListener('connected', (event) => {
     state.sseConnected = true;
@@ -625,6 +634,21 @@ setupEventListeners();
 renderArticles();
 fetchArticles();
 connectStream();
+
+// Refresh immediately when returning to the app on iOS/mobile
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    fetchArticles();
+    if (!evtSource || evtSource.readyState === EventSource.CLOSED) {
+      connectStream();
+    }
+  }
+});
+
+// Register PWA service worker
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
 
 // Update countdown & relative timestamps smoothly
 setInterval(updateLiveStatusDisplay, 1000);

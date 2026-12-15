@@ -49,6 +49,14 @@
 
 * {
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+a,
+input,
+select {
+  touch-action: manipulation;
 }
 
 html,
@@ -73,7 +81,9 @@ body {
   position: sticky;
   top: 0;
   z-index: 30;
+  padding-top: env(safe-area-inset-top);
   background: color-mix(in srgb, var(--bg) 86%, transparent);
+  -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border);
 }
@@ -270,7 +280,7 @@ body {
 /* Main controls */
 .main-content {
   padding-top: 20px;
-  padding-bottom: 60px;
+  padding-bottom: calc(60px + env(safe-area-inset-bottom));
 }
 
 .controls-bar {
@@ -621,7 +631,7 @@ body {
 /* Toast */
 .toast {
   position: fixed;
-  bottom: 22px;
+  bottom: calc(22px + env(safe-area-inset-bottom));
   right: 22px;
   z-index: 40;
   display: flex;
@@ -685,8 +695,9 @@ body {
   height: 100%;
   background: var(--bg);
   border-left: 1px solid var(--border);
-  padding: 20px;
+  padding: calc(20px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom));
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -816,6 +827,9 @@ body {
 }
 
 @media (max-width: 720px) {
+  .container {
+    padding: 0 14px;
+  }
   .feed-compact .card {
     flex-direction: column;
     align-items: flex-start;
@@ -827,5 +841,35 @@ body {
     order: 3;
     flex-basis: 100%;
     max-width: none;
+  }
+  .search-input,
+  .form-row input,
+  .form-row select {
+    font-size: 16px;
+  }
+  .search-kbd {
+    display: none;
+  }
+  .category-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    max-width: 100%;
+    padding-bottom: 2px;
+  }
+  .category-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .tab {
+    flex-shrink: 0;
+    min-height: 38px;
+  }
+  .btn {
+    min-height: 38px;
+  }
+  .toast {
+    left: 14px;
+    right: 14px;
   }
 }

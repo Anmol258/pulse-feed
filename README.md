@@ -10,7 +10,25 @@ Built with native Node.js (v22 ESM), Server-Sent Events (SSE) for real-time upda
 npm start
 ```
 
-Then open [http://127.0.0.1:3000](http://127.0.0.1:3000) in your browser.
+Then open [http://localhost:3000](http://localhost:3000) in your browser.
+
+## Use on iPhone
+
+PulseFeed is an installable iOS Progressive Web App (PWA) with safe-area support, touch-friendly controls, and instant resume refresh.
+
+### 1. Same Wi-Fi (Instant & Free)
+1. Start the server on your computer:
+   ```bash
+   npm start
+   ```
+   It prints a local network URL such as `iPhone:  http://192.168.1.x:3000 (same Wi-Fi)`.
+2. Open that URL in **Safari** on your iPhone (connected to the same Wi-Fi network).
+3. Tap **Share** (the square with an upward arrow) → **Add to Home Screen** → **Add**.
+4. Launch **PulseFeed** from your iPhone Home Screen for a full-screen, native-feeling app.
+
+### 2. Away from Home (Free Options)
+- **Tailscale (Free Personal Plan)**: Install Tailscale on both your computer and iPhone, then open `http://<tailscale-ip>:3000` in Safari from anywhere (including cellular data) and add to Home Screen.
+- **Free Cloud Node Hosting**: Push this Git repo to GitHub and deploy to a free Node.js host (such as Render) so your iPhone can connect over HTTPS from anywhere.
 
 ## Features
 
@@ -24,7 +42,7 @@ Then open [http://127.0.0.1:3000](http://127.0.0.1:3000) in your browser.
 Optional environment variables:
 
 - `PORT` — HTTP port (default: `3000`)
-- `HOST` — Bind address (default: `127.0.0.1`)
+- `HOST` — Bind address (default: `0.0.0.0` so devices on your Wi-Fi can connect; set `127.0.0.1` for local-only)
 - `REFRESH_INTERVAL_MS` — Auto-refresh interval in milliseconds (default: `180000` / 3 minutes)
 
 Example:

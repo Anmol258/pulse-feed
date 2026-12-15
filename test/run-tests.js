@@ -265,6 +265,23 @@ test('server: REST endpoints, static index, and SSE live connected/update events
     assert.equal(addRes.status, 201);
     const addData = await addRes.json();
     assert.equal(addData.source.name, 'Custom Stream');
+
+    // 5. iOS PWA assets (manifest, apple-touch-icon PNG, service worker)
+    const manifestRes = await fetch(`${baseUrl}/manifest.webmanifest`);
+    assert.equal(manifestRes.status, 200);
+    assert.match(manifestRes.headers.get('content-type') || '', /application\/manifest\+json/);
+    const manifestJson = await manifestRes.json();
+    assert.equal(manifestJson.display, 'standalone');
+
+    const iconRes = await fetch(`${baseUrl}/apple-touch-icon.png`);
+    assert.equal(iconRes.status, 200);
+    assert.match(iconRes.headers.get('content-type') || '', /image\/png/);
+    const iconBytes = new Uint8Array(await iconRes.arrayBuffer());
+    assert.deepEqual([...iconBytes.slice(0, 4)], [0x89, 0x50, 0x4e, 0x47]);
+
+    const swRes = await fetch(`${baseUrl}/sw.js`);
+    assert.equal(swRes.status, 200);
+    assert.match(swRes.headers.get('content-type') || '', /application\/javascript/);
   } finally {
     aggregator.stop();
     await new Promise((resolve) => server.close(resolve));

@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { NewsAggregator } from './aggregator.js';
@@ -13,10 +14,24 @@ const MIME_TYPES = {
   '.css': 'text/css; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
 };
+
+function getLanUrls(port) {
+  const urls = [];
+  const nets = os.networkInterfaces();
+  for (const entries of Object.values(nets)) {
+    for (const net of entries || []) {
+      if (net.family === 'IPv4' && !net.internal) {
+        urls.push(`http://${net.address}:${port}`);
+      }
+    }
+  }
+  return urls;
+}
 
 function sendJson(res, statusCode, payload) {
   const body = JSON.stringify(payload);
@@ -207,7 +222,7 @@ export function createServer({ aggregator, publicDir = DEFAULT_PUBLIC_DIR } = {}
 
 async function main() {
   const port = Number(process.env.PORT) || 3000;
-  const host = process.env.HOST || '127.0.0.1';
+  const host = process.env.HOST || '0.0.0.0';
   const refreshIntervalMs = Number(process.env.REFRESH_INTERVAL_MS) || 180000;
 
   const aggregator = new NewsAggregator({
@@ -219,7 +234,12 @@ async function main() {
   const server = createServer({ aggregator });
 
   server.listen(port, host, () => {
-    console.log(`PulseFeed running at http://${host}:${port}`);
+    console.log(`PulseFeed running:`);
+    console.log(`  Local:   http://localhost:${port}`);
+    const lanUrls = host === '127.0.0.1' ? [] : getLanUrls(port);
+    for (const url of lanUrls) {
+      console.log(`  iPhone:  ${url} (same Wi-Fi)`);
+    }
     aggregator.start();
     aggregator.refresh().catch((err) => {
       console.error('Initial feed refresh error:', err.message);
