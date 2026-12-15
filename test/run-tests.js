@@ -1,0 +1,272 @@
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import test from 'node:test';
+import { NewsAggregator } from '../src/aggregator.js';
+import { parseHnAlgolia, parseRssOrAtom, sanitizeUrl } from '../src/parser.js';
+import { createServer } from '../src/server.js';
+
+const RSS_SAMPLE = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
+  <channel>
+    <title>Tech Sample</title>
+    <item>
+      <title><![CDATA[AI Chips &amp; Open Hardware &#x2014; 2026]]></title>
+      <link>https://example.com/tech/ai-chips</link>
+      <pubDate>Tue, 15 Dec 2026 10:00:00 GMT</pubDate>
+      <description><![CDATA[<p>Next-gen chips arrive &amp; benchmark faster.</p><img src="https://example.com/img/chip.jpg" />]]></description>
+    </item>
+    <item>
+      <title>Malicious Link Item</title>
+      <link>javascript:alert(1)</link>
+      <pubDate>Tue, 15 Dec 2026 09:00:00 GMT</pubDate>
+      <description>Should be rejected</description>
+    </item>
+  </channel>
+</rss>`;
+
+const ATOM_SAMPLE = `<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>The Verge</title>
+  <entry>
+    <title>Streaming Platform Shifts</title>
+    <link rel="self" href="https://example.com/self" />
+    <link rel="alternate" type="text/html" href="https://example.com/streaming/shift" />
+    <updated>2026-12-15T11:30:00Z</updated>
+    <summary>Creators adapt to &quot;new&quot; revenue splits.</summary>
+    <media:thumbnail url="https://example.com/thumb.png" />
+  </entry>
+</feed>`;
+
+const HN_SAMPLE = {
+  hits: [
+    {
+      objectID: '12345',
+      title: 'Show HN: Zero-dependency Node Feed',
+      url: 'https://example.com/hn/zero-dep',
+      created_at: '2026-12-15T12:00:00Z',
+      points: 142,
+      num_comments: 31,
+    },
+    {
+      objectID: '67890',
+      title: 'Ask HN: Best Finance RSS Feeds?',
+      url: null,
+      created_at: '2026-12-15T08:00:00Z',
+      points: 55,
+      num_comments: 19,
+    },
+  ],
+};
+
+test('parser: RSS 2.0 with CDATA, entities, image extraction, and javascript: URL rejection', () => {
+  const articles = parseRssOrAtom(RSS_SAMPLE, {
+    id: 'tech-sample',
+    name: 'Tech Sample',
+    category: 'tech',
+  });
+
+  assert.equal(articles.length, 1);
+  assert.equal(articles[0].title, 'AI Chips & Open Hardware — 2026');
+  assert.equal(articles[0].url, 'https://example.com/tech/ai-chips');
+  assert.equal(articles[0].image, 'https://example.com/img/chip.jpg');
+  assert.match(articles[0].summary, /Next-gen chips arrive & benchmark faster\./);
+  assert.equal(articles[0].category, 'tech');
+  assert.equal(sanitizeUrl('javascript:alert(1)'), null);
+});
+
+test('parser: Atom entry prefers rel="alternate" and extracts media thumbnail', () => {
+  const articles = parseRssOrAtom(ATOM_SAMPLE, {
+    id: 'atom-sample',
+    name: 'Atom Sample',
+    category: 'streaming',
+  });
+
+  assert.equal(articles.length, 1);
+  assert.equal(articles[0].url, 'https://example.com/streaming/shift');
+  assert.equal(articles[0].summary, 'Creators adapt to "new" revenue splits.');
+  assert.equal(articles[0].image, 'https://example.com/thumb.png');
+});
+
+test('parser: HN Algolia JSON and malformed XML resilience', () => {
+  const hnArticles = parseHnAlgolia(HN_SAMPLE, {
+    id: 'hn-algolia',
+    name: 'Hacker News',
+    category: 'tech',
+  });
+  assert.equal(hnArticles.length, 2);
+  assert.equal(hnArticles[0].url, 'https://example.com/hn/zero-dep');
+  assert.equal(hnArticles[1].url, 'https://news.ycombinator.com/item?id=67890');
+
+  assert.deepEqual(parseRssOrAtom('<not-valid-xml><broken', { id: 'x', name: 'X', category: 'tech' }), []);
+  assert.deepEqual(parseRssOrAtom('', { id: 'x', name: 'X', category: 'tech' }), []);
+});
+
+test('aggregator: parallel fetch, partial failure, deduplication, sorting, filtering, and newCount', async () => {
+  let round = 1;
+  const feeds = [
+    { id: 'f-tech', name: 'Tech Feed', category: 'tech', type: 'rss', url: 'https://mock.local/tech.xml', enabled: true },
+    { id: 'f-stream', name: 'Stream Feed', category: 'streaming', type: 'rss', url: 'https://mock.local/stream.xml', enabled: true },
+    { id: 'f-fin', name: 'Finance Feed', category: 'finance', type: 'rss', url: 'https://mock.local/fail.xml', enabled: true },
+  ];
+
+  const mockFetch = async (url) => {
+    if (url.includes('fail.xml')) {
+      return { ok: false, status: 503 };
+    }
+    if (url.includes('tech.xml')) {
+      const extra =
+        round >= 2
+          ? `<item><title>Round 2 Breaking Tech</title><link>https://example.com/r2</link><pubDate>Tue, 15 Dec 2026 14:00:00 GMT</pubDate></item>`
+          : '';
+      return {
+        ok: true,
+        status: 200,
+        text: async () => `<?xml version="1.0"?><rss><channel>${extra}
+          <item><title>Duplicate Story</title><link>https://example.com/dup-1</link><pubDate>Tue, 15 Dec 2026 10:00:00 GMT</pubDate></item>
+        </channel></rss>`,
+      };
+    }
+    if (url.includes('stream.xml')) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => `<?xml version="1.0"?><rss><channel>
+          <item><title>Duplicate Story</title><link>https://example.com/dup-2</link><pubDate>Tue, 15 Dec 2026 11:00:00 GMT</pubDate></item>
+          <item><title>Twitch Creator Payouts</title><link>https://example.com/twitch</link><pubDate>Tue, 15 Dec 2026 12:00:00 GMT</pubDate></item>
+        </channel></rss>`,
+      };
+    }
+    if (url.includes('custom.xml')) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => `<?xml version="1.0"?><rss><channel>
+          <item><title>Fed Rate Decision</title><link>https://example.com/fed</link><pubDate>Tue, 15 Dec 2026 15:00:00 GMT</pubDate></item>
+        </channel></rss>`,
+      };
+    }
+    throw new Error('Unexpected URL');
+  };
+
+  const agg = new NewsAggregator({ feeds, fetchFn: mockFetch, refreshIntervalMs: 60000 });
+  const first = await agg.refresh();
+  assert.equal(first.newCount, 2);
+  assert.equal(first.total, 2);
+
+  const status = agg.getStatus();
+  assert.equal(status.feeds.find((f) => f.id === 'f-fin').ok, false);
+  assert.equal(status.feeds.find((f) => f.id === 'f-tech').ok, true);
+
+  // Sorted newest first
+  const all = agg.getNews();
+  assert.equal(all.articles[0].title, 'Twitch Creator Payouts');
+  assert.equal(agg.getNews({ category: 'tech' }).articles.length, 1);
+  assert.equal(agg.getNews({ q: 'payouts' }).articles.length, 1);
+
+  // Round 2 adds 1 new item
+  round = 2;
+  const second = await agg.refresh();
+  assert.equal(second.newCount, 1);
+  assert.equal(second.total, 3);
+
+  // Add custom feed & toggle off
+  const added = await agg.addCustomFeed({
+    name: 'Custom Finance',
+    url: 'https://mock.local/custom.xml',
+    category: 'finance',
+  });
+  assert.equal(added.category, 'finance');
+  assert.equal(agg.getNews({ category: 'finance' }).articles.length, 1);
+
+  await agg.toggleFeed(added.id, false);
+  assert.equal(agg.getNews({ category: 'finance' }).articles.length, 0);
+});
+
+test('server: REST endpoints, static index, and SSE live connected/update events', async () => {
+  let count = 1;
+  const feeds = [
+    { id: 'f-tech', name: 'Mock Tech', category: 'tech', type: 'rss', url: 'https://mock.local/feed.xml', enabled: true },
+  ];
+
+  const mockFetch = async () => ({
+    ok: true,
+    status: 200,
+    text: async () => `<?xml version="1.0"?><rss><channel>
+      <item><title>Story #${count++}</title><link>https://example.com/story-${count}</link><pubDate>Tue, 15 Dec 2026 12:00:00 GMT</pubDate></item>
+    </channel></rss>`,
+  });
+
+  const aggregator = new NewsAggregator({ feeds, fetchFn: mockFetch, refreshIntervalMs: 60000 });
+  await aggregator.refresh();
+  const server = createServer({ aggregator });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // 1. Static HTML
+    const homeRes = await fetch(`${baseUrl}/`);
+    assert.equal(homeRes.status, 200);
+    const homeHtml = await homeRes.text();
+    assert.match(homeHtml, /PulseFeed/);
+
+    // 2. GET /api/news & /api/status
+    const newsRes = await fetch(`${baseUrl}/api/news`);
+    assert.equal(newsRes.status, 200);
+    const newsData = await newsRes.json();
+    assert.equal(newsData.articles.length, 1);
+
+    const statusRes = await fetch(`${baseUrl}/api/status`);
+    assert.equal(statusRes.status, 200);
+    const statusData = await statusRes.json();
+    assert.equal(statusData.totalArticles, 1);
+
+    // 3. SSE /api/stream receives connected + update
+    const eventsReceived = [];
+    const sseReq = http.get(`${baseUrl}/api/stream`);
+    const sseDone = new Promise((resolve, reject) => {
+      let buffer = '';
+      sseReq.on('response', (res) => {
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => {
+          buffer += chunk;
+          if (buffer.includes('event: connected') && !eventsReceived.includes('connected')) {
+            eventsReceived.push('connected');
+            // Trigger POST /api/refresh after connected arrives
+            fetch(`${baseUrl}/api/refresh`, { method: 'POST' }).catch(reject);
+          }
+          if (buffer.includes('event: update') && !eventsReceived.includes('update')) {
+            eventsReceived.push('update');
+            res.destroy();
+            resolve();
+          }
+        });
+      });
+      sseReq.on('error', (err) => {
+        if (eventsReceived.includes('update')) resolve();
+        else reject(err);
+      });
+    });
+
+    await sseDone;
+    assert.deepEqual(eventsReceived, ['connected', 'update']);
+
+    // 4. POST /api/sources
+    const addRes = await fetch(`${baseUrl}/api/sources`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Custom Stream',
+        url: 'https://mock.local/stream.xml',
+        category: 'streaming',
+      }),
+    });
+    assert.equal(addRes.status, 201);
+    const addData = await addRes.json();
+    assert.equal(addData.source.name, 'Custom Stream');
+  } finally {
+    aggregator.stop();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
