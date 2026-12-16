@@ -4,6 +4,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { mergeScrapedArticles, scrapeFeedsInBrowser } from '../public/scraper.js';
 import { NewsAggregator } from '../src/aggregator.js';
 import { buildStaticSite } from '../src/build-static.js';
 import { parseHnAlgolia, parseRssOrAtom, sanitizeUrl } from '../src/parser.js';
@@ -349,4 +350,99 @@ test('build-static: generates self-contained static bundle with data/news.json a
   } finally {
     await rm(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('scraper: HN Algolia direct fetch, rss2json primary, allorigins XML fallback, and progress', async () => {
+  const feeds = [
+    { id: 'hn-algolia', name: 'Hacker News', category: 'tech', type: 'hn-algolia', url: 'https://hn.algolia.com/api/v1/search_by_date?tags=story', enabled: true },
+    { id: 'tc', name: 'TechCrunch', category: 'tech', type: 'rss', url: 'https://techcrunch.com/feed/', enabled: true },
+    { id: 'mw', name: 'MarketWatch', category: 'finance', type: 'rss', url: 'https://feeds.content.dowjones.io/public/rss/mw_topstories', enabled: true },
+  ];
+
+  const progressEvents = [];
+  const mockFetch = async (url) => {
+    if (url.startsWith('https://hn.algolia.com/')) {
+      return { ok: true, status: 200, json: async () => HN_SAMPLE };
+    }
+    if (url.startsWith('https://api.rss2json.com/') && url.includes('techcrunch')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          status: 'ok',
+          items: [
+            {
+              title: 'TechCrunch Live Story',
+              link: 'https://techcrunch.com/2026/12/16/live/',
+              pubDate: '2026-12-16 12:00:00',
+              description: '&lt;a href="https://news.google.com/rss/articles/foo"&gt;Clean summary text&lt;/a&gt;',
+              thumbnail: 'https://techcrunch.com/thumb.jpg',
+            },
+          ],
+        }),
+      };
+    }
+    if (url.startsWith('https://api.rss2json.com/') && url.includes('dowjones')) {
+      return { ok: false, status: 429 };
+    }
+    if (url.startsWith('https://api.allorigins.win/raw') && url.includes('dowjones')) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => `<?xml version="1.0"?><rss><channel>
+          <item><title>MarketWatch Fallback Story</title><link>https://marketwatch.com/story-1</link><pubDate>Wed, 16 Dec 2026 11:50:00 GMT</pubDate><description>&lt;a href="https://example.com"&gt;MarketWatch Fallback Story&lt;/a&gt;</description></item>
+        </channel></rss>`,
+      };
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  };
+
+  const result = await scrapeFeedsInBrowser({
+    feeds,
+    fetchFn: mockFetch,
+    onProgress: (info) => progressEvents.push(info),
+  });
+
+  assert.equal(result.okCount, 3);
+  assert.equal(result.totalCount, 3);
+  assert.equal(progressEvents.length, 3);
+  assert.equal(result.articles.length, 4);
+
+  const tc = result.articles.find((a) => a.sourceId === 'tc');
+  assert.equal(tc.summary, 'Clean summary text');
+  assert.equal(tc.summary.includes('<a'), false);
+
+  const mw = result.articles.find((a) => a.sourceId === 'mw');
+  assert.equal(mw.title, 'MarketWatch Fallback Story');
+  assert.equal(mw.summary, '');
+});
+
+test('scraper: mergeScrapedArticles deduplicates across server and browser IDs', () => {
+  const existing = [
+    {
+      id: 'server-sha-1',
+      title: 'Existing Story',
+      url: 'https://example.com/story-1/',
+      publishedAt: '2026-12-16T10:00:00.000Z',
+    },
+  ];
+  const incoming = [
+    {
+      id: 'browser-fnv-1',
+      title: 'Existing Story',
+      url: 'https://example.com/story-1',
+      publishedAt: '2026-12-16T10:00:00.000Z',
+    },
+    {
+      id: 'browser-fnv-2',
+      title: 'Brand New Story',
+      url: 'https://example.com/story-2',
+      publishedAt: '2026-12-16T12:30:00.000Z',
+    },
+  ];
+
+  const { merged, newIds } = mergeScrapedArticles(existing, incoming);
+  assert.equal(merged.length, 2);
+  assert.equal(merged[0].title, 'Brand New Story');
+  assert.deepEqual(newIds, ['browser-fnv-2']);
 });

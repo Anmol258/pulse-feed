@@ -1,10 +1,15 @@
+import { mergeScrapedArticles, scrapeFeedsInBrowser } from './scraper.js';
+
 const STORAGE_KEYS = {
   theme: 'pulsefeed:theme',
   view: 'pulsefeed:view',
   bookmarks: 'pulsefeed:bookmarks',
   mutedSources: 'pulsefeed:mutedSources',
   seenStaticIds: 'pulsefeed:seenStaticIds',
+  scrapedCache: 'pulsefeed:scrapedCache',
 };
+
+const SCRAPE_CACHE_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 
 const state = {
   mode: 'unknown', // 'server' | 'static'
@@ -53,6 +58,34 @@ function saveMutedSources() {
   }
 }
 
+function loadScrapedCache() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.scrapedCache);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Array.isArray(parsed.articles) || !parsed.scrapedAt) return null;
+    const age = Date.now() - new Date(parsed.scrapedAt).getTime();
+    if (!Number.isFinite(age) || age > SCRAPE_CACHE_MAX_AGE_MS) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function saveScrapedCache(articles, scrapedAt) {
+  try {
+    localStorage.setItem(
+      STORAGE_KEYS.scrapedCache,
+      JSON.stringify({
+        scrapedAt,
+        articles: articles.slice(0, 300),
+      }),
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 const SVG_ICONS = {
   sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>',
   moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/></svg>',
@@ -68,6 +101,7 @@ const el = {
   searchInput: document.getElementById('searchInput'),
   searchKbd: document.getElementById('searchKbd'),
   refreshBtn: document.getElementById('refreshBtn'),
+  refreshBtnText: document.getElementById('refreshBtnText'),
   sourcesBtn: document.getElementById('sourcesBtn'),
   themeToggle: document.getElementById('themeToggle'),
   themeIcon: document.getElementById('themeIcon'),
@@ -353,7 +387,7 @@ function renderArticles() {
       p.textContent = 'Try clearing your search or source filter.';
     } else {
       h3.textContent = 'Checking your feeds…';
-      p.textContent = 'Stories will appear here once feeds respond. Tap Refresh to check again.';
+      p.textContent = 'Stories will appear here once feeds respond. Tap Update to check again.';
     }
 
     empty.appendChild(h3);
@@ -410,7 +444,23 @@ async function fetchStaticNews({ detectNew = true } = {}) {
     const res = await fetch(`./data/news.json?t=${Date.now()}`, { cache: 'no-store' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
-    const incoming = Array.isArray(data.articles) ? data.articles : [];
+    const serverArticles = Array.isArray(data.articles) ? data.articles : [];
+
+    // Preserve any recent browser-scraped stories from the last 6 hours
+    const cached = loadScrapedCache();
+    let incoming = serverArticles;
+    let latestUpdatedAt = data.lastUpdatedAt || null;
+
+    if (cached && cached.articles.length > 0) {
+      const { merged } = mergeScrapedArticles(serverArticles, cached.articles);
+      incoming = merged;
+      if (
+        cached.scrapedAt &&
+        (!latestUpdatedAt || new Date(cached.scrapedAt).getTime() > new Date(latestUpdatedAt).getTime())
+      ) {
+        latestUpdatedAt = cached.scrapedAt;
+      }
+    }
 
     if (detectNew && incoming.length > 0) {
       const prevSeen = new Set(loadJsonArray(STORAGE_KEYS.seenStaticIds));
@@ -433,7 +483,7 @@ async function fetchStaticNews({ detectNew = true } = {}) {
 
     state.allStaticArticles = incoming;
     state.staticFeeds = Array.isArray(data.feeds) ? data.feeds : [];
-    state.lastUpdatedAt = data.lastUpdatedAt || null;
+    state.lastUpdatedAt = latestUpdatedAt;
     state.nextUpdateAt = data.nextUpdateAt || null;
     state.staticOnline = true;
     applyStaticFilters();
@@ -493,27 +543,103 @@ async function fetchArticles() {
 async function triggerManualRefresh() {
   el.refreshBtn.disabled = true;
   el.refreshBtn.classList.add('spinning');
+  if (el.refreshBtnText) {
+    el.refreshBtnText.textContent = 'Updating…';
+  }
+
   try {
     if (state.mode === 'static') {
-      await fetchStaticNews({ detectNew: true });
+      await fetchStaticNews({ detectNew: false });
+      const activeFeeds = state.staticFeeds.filter(
+        (f) => f.enabled !== false && !state.mutedSources.has(f.id),
+      );
+
+      if (activeFeeds.length === 0) {
+        showToast('No active sources enabled to scrape');
+        return;
+      }
+
+      const scrapeRes = await scrapeFeedsInBrowser({
+        feeds: activeFeeds,
+        onProgress: ({ completed, total }) => {
+          if (el.refreshBtnText) {
+            el.refreshBtnText.textContent = `Scraping ${completed}/${total}…`;
+          }
+        },
+      });
+
+      const { merged, newIds } = mergeScrapedArticles(
+        state.allStaticArticles,
+        scrapeRes.articles,
+      );
+
+      state.allStaticArticles = merged;
+      state.lastUpdatedAt = scrapeRes.scrapedAt;
+      state.staticOnline = scrapeRes.okCount > 0;
+      state.staticFeeds = state.staticFeeds.map((f) => {
+        const status = scrapeRes.feedStatusMap[f.id];
+        return status ? { ...f, ...status } : f;
+      });
+
+      if (scrapeRes.okCount > 0) {
+        saveScrapedCache(merged, scrapeRes.scrapedAt);
+        try {
+          localStorage.setItem(
+            STORAGE_KEYS.seenStaticIds,
+            JSON.stringify(merged.slice(0, 300).map((a) => a.id)),
+          );
+        } catch {
+          // ignore quota errors
+        }
+      }
+
+      if (newIds.length > 0) {
+        state.newIds = new Set(newIds);
+      }
+
+      applyStaticFilters();
+      updateLiveStatusDisplay();
       renderArticles();
+      if (!el.sourcesModal.hidden) {
+        await loadSourcesDrawer();
+      }
+
+      if (newIds.length > 0) {
+        const label = newIds.length === 1 ? '1 new story' : `${newIds.length} new stories`;
+        showToast(`${label} · scraped ${scrapeRes.okCount}/${scrapeRes.totalCount} feeds`);
+      } else if (scrapeRes.okCount > 0) {
+        showToast(`Up to date · scraped ${scrapeRes.okCount}/${scrapeRes.totalCount} feeds`);
+      } else {
+        showToast('Could not reach feeds — check connection');
+      }
       return;
     }
+
     const res = await fetch('./api/refresh', { method: 'POST' });
     const data = await res.json();
     if (Array.isArray(data.newIds) && data.newIds.length > 0) {
       state.newIds = new Set(data.newIds);
+      showToast(data.newIds.length);
+    } else {
+      showToast('Up to date · all feeds checked');
     }
     await fetchArticles();
   } finally {
     el.refreshBtn.disabled = false;
     el.refreshBtn.classList.remove('spinning');
+    if (el.refreshBtnText) {
+      el.refreshBtnText.textContent = 'Update';
+    }
   }
 }
 
-function showToast(count) {
-  el.toastMessage.textContent =
-    count === 1 ? '1 new story just arrived' : `${count} new stories just arrived`;
+function showToast(messageOrCount) {
+  if (typeof messageOrCount === 'number') {
+    el.toastMessage.textContent =
+      messageOrCount === 1 ? '1 new story just arrived' : `${messageOrCount} new stories just arrived`;
+  } else {
+    el.toastMessage.textContent = String(messageOrCount || 'Updated');
+  }
   el.liveToast.hidden = false;
 }
 

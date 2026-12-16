@@ -1,8 +1,9 @@
-const CACHE_NAME = 'pulsefeed-shell-v5';
+const CACHE_NAME = 'pulsefeed-shell-v6';
 const SHELL_ASSETS = [
   './',
   './styles.css',
   './app.js',
+  './scraper.js',
   './manifest.webmanifest?v=2',
   './icon.svg?v=2',
   './apple-touch-icon.png?v=2',
