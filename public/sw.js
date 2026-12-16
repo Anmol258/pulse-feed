@@ -1,11 +1,11 @@
-const CACHE_NAME = 'pulsefeed-shell-v4';
+const CACHE_NAME = 'pulsefeed-shell-v5';
 const SHELL_ASSETS = [
   './',
   './styles.css',
   './app.js',
-  './manifest.webmanifest',
-  './icon.svg',
-  './apple-touch-icon.png',
+  './manifest.webmanifest?v=2',
+  './icon.svg?v=2',
+  './apple-touch-icon.png?v=2',
 ];
 
 self.addEventListener('install', (event) => {
