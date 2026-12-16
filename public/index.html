@@ -7,8 +7,8 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="PulseFeed" />
-  <meta name="theme-color" id="themeColorMeta" content="#0b0e14" />
-  <title>PulseFeed — Live Tech, Streaming &amp; Finance News</title>
+  <meta name="theme-color" id="themeColorMeta" content="#141311" />
+  <title>PulseFeed — Tech, Streaming &amp; Finance</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
@@ -19,10 +19,16 @@
     <div class="container topbar-inner">
       <div class="brand-group">
         <a href="./" class="brand" aria-label="PulseFeed Home">
-          <span class="brand-mark" aria-hidden="true">⚡</span>
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <rect x="1.5" y="1.5" width="25" height="25" rx="5.5" stroke="currentColor" stroke-width="1.6" />
+              <path d="M6.5 16H10.5L13 9L16 19.5L18.5 13.5H21.5" stroke="#d97745" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </span>
           <span class="brand-name">PulseFeed</span>
         </a>
-        <div class="live-status" id="liveStatus" title="Real-time feed stream status">
+        <span class="edition-date" id="editionDate"></span>
+        <div class="live-status" id="liveStatus" title="Feed update status">
           <span class="pulse-dot" id="pulseDot"></span>
           <span id="liveStatusText">Connecting…</span>
         </div>
@@ -37,15 +43,15 @@
           type="search"
           id="searchInput"
           class="search-input"
-          placeholder="Search headlines, sources… (press /)"
-          aria-label="Search articles"
+          placeholder="Filter stories…"
+          aria-label="Filter stories"
           autocomplete="off"
         />
         <kbd class="search-kbd" id="searchKbd">/</kbd>
       </div>
 
       <div class="header-actions">
-        <button type="button" id="refreshBtn" class="btn btn-secondary" title="Fetch latest stories now">
+        <button type="button" id="refreshBtn" class="btn" title="Fetch latest stories now">
           <svg class="icon-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
             <polyline points="21 3 21 9 15 9"></polyline>
@@ -53,7 +59,7 @@
           <span>Refresh</span>
         </button>
 
-        <button type="button" id="sourcesBtn" class="btn btn-secondary" title="Manage free RSS &amp; news sources">
+        <button type="button" id="sourcesBtn" class="btn" title="Manage RSS and news sources">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <path d="M4 11a9 9 0 0 1 9 9"></path>
             <path d="M4 4a16 16 0 0 1 16 16"></path>
@@ -62,8 +68,8 @@
           <span>Sources</span>
         </button>
 
-        <button type="button" id="themeToggle" class="btn btn-icon" title="Toggle dark/light theme" aria-label="Toggle theme">
-          <span id="themeIcon">☀️</span>
+        <button type="button" id="themeToggle" class="btn btn-icon" title="Switch paper or charcoal theme" aria-label="Toggle theme">
+          <span id="themeIcon"></span>
         </button>
       </div>
     </div>
@@ -71,7 +77,7 @@
 
   <main class="container main-content">
     <section class="controls-bar" aria-label="Feed filters and display options">
-      <nav class="category-tabs" id="categoryTabs" aria-label="News categories">
+      <nav class="category-tabs" id="categoryTabs" aria-label="News sections">
         <button type="button" class="tab active" data-category="all">
           All <span class="tab-count" id="count-all">0</span>
         </button>
@@ -91,18 +97,18 @@
 
       <div class="view-controls">
         <div class="view-toggle" role="group" aria-label="Layout view">
-          <button type="button" id="viewGridBtn" class="view-btn active" data-view="grid" title="Grid view">
-            Grid
+          <button type="button" id="viewGridBtn" class="view-btn active" data-view="grid" title="Editorial layout">
+            Editorial
           </button>
-          <button type="button" id="viewCompactBtn" class="view-btn" data-view="compact" title="Compact scanner view">
-            Compact
+          <button type="button" id="viewCompactBtn" class="view-btn" data-view="compact" title="Chronological wire view">
+            Wire
           </button>
         </div>
       </div>
     </section>
 
     <div class="active-filters" id="activeFilters" hidden>
-      <span class="filter-label">Filtered by source:</span>
+      <span class="filter-label">Source:</span>
       <button type="button" id="clearSourceBtn" class="filter-chip">
         <span id="activeSourceName"></span>
         <span aria-hidden="true">×</span>
@@ -116,7 +122,7 @@
   <div id="liveToast" class="toast" role="status" aria-live="polite" hidden>
     <span class="toast-dot"></span>
     <span id="toastMessage">New stories arrived</span>
-    <button type="button" id="toastViewBtn" class="toast-action">View top</button>
+    <button type="button" id="toastViewBtn" class="toast-action">Top</button>
     <button type="button" id="toastCloseBtn" class="toast-close" aria-label="Dismiss notification">×</button>
   </div>
 
@@ -125,8 +131,8 @@
     <div class="drawer" role="dialog" aria-modal="true" aria-labelledby="sourcesTitle">
       <div class="drawer-header">
         <div>
-          <h2 id="sourcesTitle">Free News Sources</h2>
-          <p class="drawer-subtitle">100% free public RSS, Atom &amp; JSON feeds — no API keys required.</p>
+          <h2 id="sourcesTitle">Sources</h2>
+          <p class="drawer-subtitle">Public RSS, Atom &amp; Hacker News feeds.</p>
         </div>
         <button type="button" id="closeSourcesBtn" class="btn btn-icon" aria-label="Close sources drawer">×</button>
       </div>
@@ -149,7 +155,7 @@
       </form>
 
       <p id="staticSourceNote" class="drawer-subtitle" hidden>
-        Cloud static mode: you can pause/enable sources locally. Custom RSS additions require live server mode (Render or local).
+        Cloud static mode: you can pause or enable sources locally. Adding custom feeds requires live server mode (Render or local).
       </p>
 
       <div id="sourcesList" class="sources-list"></div>

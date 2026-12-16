@@ -53,8 +53,16 @@ function saveMutedSources() {
   }
 }
 
+const SVG_ICONS = {
+  sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>',
+  moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/></svg>',
+  bookmark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>',
+  bookmarkSaved: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>',
+};
+
 const el = {
   html: document.documentElement,
+  editionDate: document.getElementById('editionDate'),
   liveStatusText: document.getElementById('liveStatusText'),
   pulseDot: document.getElementById('pulseDot'),
   searchInput: document.getElementById('searchInput'),
@@ -89,9 +97,9 @@ const el = {
 function applyTheme(theme) {
   state.theme = theme === 'light' ? 'light' : 'dark';
   el.html.setAttribute('data-theme', state.theme);
-  el.themeIcon.textContent = state.theme === 'light' ? '🌙' : '☀️';
+  el.themeIcon.innerHTML = state.theme === 'light' ? SVG_ICONS.moon : SVG_ICONS.sun;
   if (el.themeColorMeta) {
-    el.themeColorMeta.content = state.theme === 'light' ? '#f4f6fa' : '#0b0e14';
+    el.themeColorMeta.content = state.theme === 'light' ? '#f6f3ec' : '#141311';
   }
   localStorage.setItem(STORAGE_KEYS.theme, state.theme);
 }
@@ -193,9 +201,12 @@ function renderSkeletons() {
   }
 }
 
-function createArticleCard(article) {
+function createArticleCard(article, { isLead = false } = {}) {
   const card = document.createElement('article');
   card.className = 'card';
+  if (isLead) {
+    card.classList.add('card-lead');
+  }
   if (state.newIds.has(article.id)) {
     card.classList.add('is-new');
   }
@@ -206,17 +217,21 @@ function createArticleCard(article) {
   const metaLeft = document.createElement('div');
   metaLeft.className = 'card-meta-left';
 
-  const catBadge = document.createElement('span');
-  catBadge.className = `cat-badge cat-${article.category}`;
-  catBadge.textContent = article.category;
-  metaLeft.appendChild(catBadge);
+  const catDot = document.createElement('span');
+  catDot.className = `cat-dot cat-dot-${article.category}`;
+  catDot.setAttribute('aria-hidden', 'true');
+  metaLeft.appendChild(catDot);
 
-  if (state.newIds.has(article.id)) {
-    const newBadge = document.createElement('span');
-    newBadge.className = 'new-badge';
-    newBadge.textContent = 'NEW';
-    metaLeft.appendChild(newBadge);
-  }
+  const catLabel = document.createElement('span');
+  catLabel.className = `cat-label cat-text-${article.category}`;
+  catLabel.textContent = article.category;
+  metaLeft.appendChild(catLabel);
+
+  const sep = document.createElement('span');
+  sep.className = 'meta-sep';
+  sep.textContent = '·';
+  sep.setAttribute('aria-hidden', 'true');
+  metaLeft.appendChild(sep);
 
   const sourceBtn = document.createElement('button');
   sourceBtn.type = 'button';
@@ -236,6 +251,13 @@ function createArticleCard(article) {
   });
   metaLeft.appendChild(sourceBtn);
 
+  if (state.newIds.has(article.id)) {
+    const newBadge = document.createElement('span');
+    newBadge.className = 'new-badge';
+    newBadge.textContent = 'NEW';
+    metaLeft.appendChild(newBadge);
+  }
+
   const metaRight = document.createElement('div');
   metaRight.className = 'card-meta-right';
 
@@ -250,9 +272,9 @@ function createArticleCard(article) {
   const bmBtn = document.createElement('button');
   bmBtn.type = 'button';
   bmBtn.className = `bookmark-btn${saved ? ' saved' : ''}`;
-  bmBtn.textContent = saved ? '★' : '☆';
-  bmBtn.title = saved ? 'Remove from Saved' : 'Save article';
-  bmBtn.setAttribute('aria-label', saved ? 'Remove bookmark' : 'Bookmark article');
+  bmBtn.innerHTML = saved ? SVG_ICONS.bookmarkSaved : SVG_ICONS.bookmark;
+  bmBtn.title = saved ? 'Remove from Saved' : 'Save for later';
+  bmBtn.setAttribute('aria-label', saved ? 'Remove bookmark' : 'Bookmark story');
   bmBtn.addEventListener('click', () => toggleBookmark(article));
   metaRight.appendChild(bmBtn);
 
@@ -324,14 +346,14 @@ function renderArticles() {
     const p = document.createElement('p');
 
     if (state.category === 'saved') {
-      h3.textContent = 'No saved stories yet';
-      p.textContent = 'Click the ☆ icon on any story to save it here for later.';
+      h3.textContent = 'Your reading list is empty';
+      p.textContent = 'Tap the bookmark ribbon on any story to keep it here.';
     } else if (state.query || state.sourceId) {
-      h3.textContent = 'No matching stories';
+      h3.textContent = 'No stories match that filter';
       p.textContent = 'Try clearing your search or source filter.';
     } else {
-      h3.textContent = 'Waiting for stories';
-      p.textContent = 'Feeds may be refreshing or temporarily unreachable. Click Refresh to try again.';
+      h3.textContent = 'Checking your feeds…';
+      p.textContent = 'Stories will appear here once feeds respond. Tap Refresh to check again.';
     }
 
     empty.appendChild(h3);
@@ -340,10 +362,12 @@ function renderArticles() {
     return;
   }
 
+  const showLead =
+    state.view === 'grid' && !state.query.trim() && !state.sourceId && items.length > 1;
   const fragment = document.createDocumentFragment();
-  for (const article of items) {
-    fragment.appendChild(createArticleCard(article));
-  }
+  items.forEach((article, idx) => {
+    fragment.appendChild(createArticleCard(article, { isLead: showLead && idx === 0 }));
+  });
   el.feedContainer.appendChild(fragment);
 }
 
@@ -660,8 +684,14 @@ function setupEventListeners() {
     applyTheme(state.theme === 'dark' ? 'light' : 'dark');
   });
 
-  el.viewGridBtn.addEventListener('click', () => applyView('grid'));
-  el.viewCompactBtn.addEventListener('click', () => applyView('compact'));
+  el.viewGridBtn.addEventListener('click', () => {
+    applyView('grid');
+    renderArticles();
+  });
+  el.viewCompactBtn.addEventListener('click', () => {
+    applyView('compact');
+    renderArticles();
+  });
 
   el.categoryTabs.addEventListener('click', (event) => {
     const btn = event.target.closest('.tab');
@@ -779,6 +809,13 @@ function setupEventListeners() {
 
 // Initialize app
 async function initApp() {
+  if (el.editionDate) {
+    el.editionDate.textContent = new Intl.DateTimeFormat(undefined, {
+      weekday: 'long',
+      month: 'short',
+      day: 'numeric',
+    }).format(new Date());
+  }
   applyTheme(state.theme);
   applyView(state.view);
   updateCounts();
