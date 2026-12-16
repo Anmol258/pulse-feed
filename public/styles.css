@@ -63,6 +63,9 @@ html,
 body {
   margin: 0;
   padding: 0;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-sans);
@@ -72,6 +75,8 @@ body {
 
 .container {
   max-width: 1180px;
+  width: 100%;
+  min-width: 0;
   margin: 0 auto;
   padding: 0 24px;
 }
@@ -81,6 +86,8 @@ body {
   position: sticky;
   top: 0;
   z-index: 30;
+  width: 100%;
+  max-width: 100%;
   padding-top: env(safe-area-inset-top);
   background: color-mix(in srgb, var(--bg) 90%, transparent);
   -webkit-backdrop-filter: blur(14px);
@@ -299,6 +306,9 @@ body {
 
 /* Section Navigation Bar */
 .main-content {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   padding-top: 18px;
   padding-bottom: calc(72px + env(safe-area-inset-bottom));
 }
@@ -418,6 +428,9 @@ body {
 .feed-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   column-gap: 28px;
   row-gap: 26px;
 }
@@ -425,13 +438,17 @@ body {
 .feed-compact {
   display: flex;
   flex-direction: column;
+  width: 100%;
   max-width: 860px;
+  min-width: 0;
 }
 
 /* Editorial Story Blocks */
 .card {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
   padding: 18px 0 6px;
   border-top: 1px solid var(--border);
   transition: border-color 0.15s ease;
@@ -489,6 +506,8 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  min-width: 0;
+  max-width: 100%;
   margin-bottom: 10px;
 }
 
@@ -496,6 +515,7 @@ body {
   display: flex;
   align-items: center;
   gap: 7px;
+  flex: 1;
   min-width: 0;
   flex-wrap: wrap;
 }
@@ -618,11 +638,14 @@ body {
   display: flex;
   gap: 14px;
   align-items: flex-start;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .card-text {
   flex: 1;
   min-width: 0;
+  max-width: 100%;
 }
 
 .card-title {
@@ -632,12 +655,17 @@ body {
   font-weight: 700;
   line-height: 1.32;
   letter-spacing: -0.015em;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .card-title a {
   color: var(--text);
   text-decoration: none;
   transition: color 0.15s ease;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .card-title a:hover {
@@ -649,6 +677,9 @@ body {
   font-size: 0.89rem;
   line-height: 1.52;
   color: var(--text-muted);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
@@ -973,7 +1004,8 @@ body {
     display: none;
   }
   .feed-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
     row-gap: 18px;
   }
   .card.card-lead .card-body {
@@ -983,6 +1015,9 @@ body {
   }
   .card.card-lead .card-title {
     font-size: 1.45rem;
+  }
+  .card.card-lead .card-summary {
+    max-width: 100%;
   }
   .card.card-lead .card-thumb {
     width: 100%;
@@ -1015,19 +1050,16 @@ body {
     display: none;
   }
   .category-tabs {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
+    flex-wrap: wrap;
+    overflow-x: visible;
     max-width: 100%;
-    gap: 18px;
-  }
-  .category-tabs::-webkit-scrollbar {
-    display: none;
+    gap: 6px 14px;
   }
   .tab {
     flex-shrink: 0;
-    min-height: 40px;
+    min-height: 36px;
+    font-size: 0.85rem;
+    padding: 8px 2px 10px;
   }
   .btn {
     min-height: 38px;

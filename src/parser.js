@@ -36,19 +36,22 @@ export function stripCdata(str) {
 }
 
 /**
- * Strip HTML tags, decode entities, collapse whitespace, and trim to maxLen.
+ * Strip HTML tags (including entity-encoded tags), decode entities, collapse whitespace, and trim to maxLen.
  */
 export function stripHtml(str, maxLen = 220) {
   if (!str || typeof str !== 'string') return '';
   const unwrapped = stripCdata(str);
-  const withoutTags = unwrapped
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ');
-  const decoded = decodeEntities(withoutTags).replace(/\s+/g, ' ').trim();
-  if (!maxLen || decoded.length <= maxLen) return decoded;
-  const sliced = decoded.slice(0, maxLen).replace(/\s+\S*$/, '');
-  return `${sliced || decoded.slice(0, maxLen)}…`;
+  const stripTags = (text) =>
+    text
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<[^>]+>/g, ' ');
+
+  const firstPass = stripTags(decodeEntities(unwrapped));
+  const cleaned = stripTags(decodeEntities(firstPass)).replace(/\s+/g, ' ').trim();
+  if (!maxLen || cleaned.length <= maxLen) return cleaned;
+  const sliced = cleaned.slice(0, maxLen).replace(/\s+\S*$/, '');
+  return `${sliced || cleaned.slice(0, maxLen)}…`;
 }
 
 /**
@@ -185,7 +188,10 @@ export function parseRssOrAtom(xml, source) {
       'content:encoded',
       'content',
     ]);
-    const summary = stripHtml(rawSummary, 220);
+    let summary = stripHtml(rawSummary, 220);
+    if (summary && summary.toLowerCase() === title.toLowerCase()) {
+      summary = '';
+    }
 
     const image = extractImage(block, rawSummary);
 

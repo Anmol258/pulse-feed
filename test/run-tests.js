@@ -105,6 +105,30 @@ test('parser: HN Algolia JSON and malformed XML resilience', () => {
   assert.deepEqual(parseRssOrAtom('', { id: 'x', name: 'X', category: 'tech' }), []);
 });
 
+test('parser: strips double-encoded Google News HTML tags and avoids raw link leak in summary', () => {
+  const gnewsXml = `<?xml version="1.0" encoding="UTF-8"?>
+  <rss version="2.0">
+    <channel>
+      <item>
+        <title>Tech Leads Rebound in Stocks - Bloomberg</title>
+        <link>https://news.google.com/rss/articles/CBMiWWh0dHBzOi8vd3d3LmJsb29tYmVyZy5jb20vbmV3cy9hcnRpY2xlcw</link>
+        <pubDate>Wed, 16 Dec 2026 09:00:00 GMT</pubDate>
+        <description>&lt;a href="https://news.google.com/rss/articles/CBMiWWh0dHBzOi8vd3d3LmJsb29tYmVyZy5jb20vbmV3cy9hcnRpY2xlcw" target="_blank"&gt;Tech Leads Rebound in Stocks - Bloomberg&lt;/a&gt;&amp;nbsp;&amp;nbsp;&lt;font color="#6f6f6f"&gt;Bloomberg&lt;/font&gt;</description>
+        <source url="https://www.bloomberg.com">Bloomberg.com</source>
+      </item>
+    </channel>
+  </rss>`;
+
+  const articles = parseRssOrAtom(gnewsXml, {
+    id: 'gnews-finance',
+    name: 'Google News Finance',
+    category: 'finance',
+  });
+  assert.equal(articles.length, 1);
+  assert.equal(articles[0].summary.includes('<a'), false);
+  assert.equal(articles[0].summary.includes('https://news.google.com'), false);
+});
+
 test('aggregator: parallel fetch, partial failure, deduplication, sorting, filtering, and newCount', async () => {
   let round = 1;
   const feeds = [
