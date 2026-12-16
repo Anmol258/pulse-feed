@@ -15,8 +15,6 @@ const state = {
   mode: 'unknown', // 'server' | 'static'
   category: 'all',
   query: '',
-  sourceId: '',
-  sourceName: '',
   view: localStorage.getItem(STORAGE_KEYS.view) || 'grid',
   theme: localStorage.getItem(STORAGE_KEYS.theme) || 'dark',
   articles: [],
@@ -109,9 +107,6 @@ const el = {
   categoryTabs: document.getElementById('categoryTabs'),
   viewGridBtn: document.getElementById('viewGridBtn'),
   viewCompactBtn: document.getElementById('viewCompactBtn'),
-  activeFilters: document.getElementById('activeFilters'),
-  activeSourceName: document.getElementById('activeSourceName'),
-  clearSourceBtn: document.getElementById('clearSourceBtn'),
   feedContainer: document.getElementById('feedContainer'),
   liveToast: document.getElementById('liveToast'),
   toastMessage: document.getElementById('toastMessage'),
@@ -267,23 +262,10 @@ function createArticleCard(article, { isLead = false } = {}) {
   sep.setAttribute('aria-hidden', 'true');
   metaLeft.appendChild(sep);
 
-  const sourceBtn = document.createElement('button');
-  sourceBtn.type = 'button';
-  sourceBtn.className = 'source-btn';
-  sourceBtn.textContent = article.sourceName;
-  sourceBtn.title = `Filter by ${article.sourceName}`;
-  sourceBtn.addEventListener('click', () => {
-    if (state.sourceId === article.sourceId) {
-      state.sourceId = '';
-      state.sourceName = '';
-    } else {
-      state.sourceId = article.sourceId;
-      state.sourceName = article.sourceName;
-    }
-    syncSourceFilterBanner();
-    fetchArticles();
-  });
-  metaLeft.appendChild(sourceBtn);
+  const sourceSpan = document.createElement('span');
+  sourceSpan.className = 'source-name';
+  sourceSpan.textContent = article.sourceName;
+  metaLeft.appendChild(sourceSpan);
 
   if (state.newIds.has(article.id)) {
     const newBadge = document.createElement('span');
@@ -365,7 +347,6 @@ function renderArticles() {
   if (state.category === 'saved') {
     const q = state.query.trim().toLowerCase();
     items = state.bookmarks.filter((item) => {
-      if (state.sourceId && item.sourceId !== state.sourceId) return false;
       if (!q) return true;
       return `${item.title} ${item.summary} ${item.sourceName}`.toLowerCase().includes(q);
     });
@@ -382,9 +363,9 @@ function renderArticles() {
     if (state.category === 'saved') {
       h3.textContent = 'Your reading list is empty';
       p.textContent = 'Tap the bookmark ribbon on any story to keep it here.';
-    } else if (state.query || state.sourceId) {
+    } else if (state.query) {
       h3.textContent = 'No stories match that filter';
-      p.textContent = 'Try clearing your search or source filter.';
+      p.textContent = 'Try clearing your search.';
     } else {
       h3.textContent = 'Checking your feeds…';
       p.textContent = 'Stories will appear here once feeds respond. Tap Update to check again.';
@@ -397,22 +378,12 @@ function renderArticles() {
   }
 
   const showLead =
-    state.view === 'grid' && !state.query.trim() && !state.sourceId && items.length > 1;
+    state.view === 'grid' && !state.query.trim() && items.length > 1;
   const fragment = document.createDocumentFragment();
   items.forEach((article, idx) => {
     fragment.appendChild(createArticleCard(article, { isLead: showLead && idx === 0 }));
   });
   el.feedContainer.appendChild(fragment);
-}
-
-function syncSourceFilterBanner() {
-  if (state.sourceId) {
-    el.activeFilters.hidden = false;
-    el.activeSourceName.textContent = state.sourceName || state.sourceId;
-  } else {
-    el.activeFilters.hidden = true;
-    el.activeSourceName.textContent = '';
-  }
 }
 
 function applyStaticFilters() {
@@ -429,7 +400,6 @@ function applyStaticFilters() {
   state.articles = unmuted
     .filter((article) => {
       if (state.category !== 'all' && article.category !== state.category) return false;
-      if (state.sourceId && article.sourceId !== state.sourceId) return false;
       if (q) {
         const haystack = `${article.title} ${article.summary} ${article.sourceName}`.toLowerCase();
         if (!haystack.includes(q)) return false;
@@ -513,7 +483,6 @@ async function fetchArticles() {
   const params = new URLSearchParams();
   params.set('category', state.category);
   if (state.query.trim()) params.set('q', state.query.trim());
-  if (state.sourceId) params.set('source', state.sourceId);
   params.set('limit', '120');
 
   try {
@@ -865,13 +834,6 @@ function setupEventListeners() {
         fetchArticles();
       }
     }
-  });
-
-  el.clearSourceBtn.addEventListener('click', () => {
-    state.sourceId = '';
-    state.sourceName = '';
-    syncSourceFilterBanner();
-    fetchArticles();
   });
 
   el.refreshBtn.addEventListener('click', triggerManualRefresh);
