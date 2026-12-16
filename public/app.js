@@ -99,7 +99,6 @@ const el = {
   searchInput: document.getElementById('searchInput'),
   searchKbd: document.getElementById('searchKbd'),
   refreshBtn: document.getElementById('refreshBtn'),
-  refreshBtnText: document.getElementById('refreshBtnText'),
   sourcesBtn: document.getElementById('sourcesBtn'),
   themeToggle: document.getElementById('themeToggle'),
   themeIcon: document.getElementById('themeIcon'),
@@ -512,8 +511,8 @@ async function fetchArticles() {
 async function triggerManualRefresh() {
   el.refreshBtn.disabled = true;
   el.refreshBtn.classList.add('spinning');
-  if (el.refreshBtnText) {
-    el.refreshBtnText.textContent = 'Updating…';
+  if (el.liveStatusText) {
+    el.liveStatusText.textContent = 'Updating…';
   }
 
   try {
@@ -531,8 +530,8 @@ async function triggerManualRefresh() {
       const scrapeRes = await scrapeFeedsInBrowser({
         feeds: activeFeeds,
         onProgress: ({ completed, total }) => {
-          if (el.refreshBtnText) {
-            el.refreshBtnText.textContent = `Scraping ${completed}/${total}…`;
+          if (el.liveStatusText) {
+            el.liveStatusText.textContent = `Scraping ${completed}/${total}…`;
           }
         },
       });
@@ -596,9 +595,7 @@ async function triggerManualRefresh() {
   } finally {
     el.refreshBtn.disabled = false;
     el.refreshBtn.classList.remove('spinning');
-    if (el.refreshBtnText) {
-      el.refreshBtnText.textContent = 'Update';
-    }
+    updateLiveStatusDisplay();
   }
 }
 
