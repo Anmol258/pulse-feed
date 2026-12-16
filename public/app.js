@@ -1,4 +1,11 @@
-import { mergeScrapedArticles, scrapeFeedsInBrowser } from './scraper.js';
+import {
+  fetchArticleDetails,
+  isVideoArticle,
+  mergeScrapedArticles,
+  scrapeFeedsInBrowser,
+} from './scraper.js';
+
+const articleDetailsCache = new Map();
 
 const STORAGE_KEYS = {
   theme: 'pulsefeed:theme',
@@ -89,6 +96,7 @@ const SVG_ICONS = {
   moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/></svg>',
   bookmark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>',
   bookmarkSaved: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>',
+  chevron: '<svg class="expand-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>',
 };
 
 const el = {
@@ -333,6 +341,100 @@ function createArticleCard(article, { isLead = false } = {}) {
   }
 
   card.appendChild(body);
+
+  // Expand arrow & inline reader panel
+  const footer = document.createElement('div');
+  footer.className = 'card-footer';
+
+  const expandBtn = document.createElement('button');
+  expandBtn.type = 'button';
+  expandBtn.className = 'expand-toggle';
+  expandBtn.setAttribute('aria-expanded', 'false');
+  expandBtn.title = 'Expand full description & overview';
+
+  const expandLabel = document.createElement('span');
+  expandLabel.textContent = 'More';
+  expandBtn.innerHTML = SVG_ICONS.chevron;
+  expandBtn.appendChild(expandLabel);
+  footer.appendChild(expandBtn);
+  card.appendChild(footer);
+
+  const detailsPanel = document.createElement('div');
+  detailsPanel.className = 'card-details';
+  detailsPanel.hidden = true;
+  card.appendChild(detailsPanel);
+
+  const renderDetailsContent = (paragraphs, loadingNote = '') => {
+    detailsPanel.innerHTML = '';
+    for (const paraText of paragraphs) {
+      if (!paraText) continue;
+      const p = document.createElement('p');
+      p.textContent = paraText;
+      detailsPanel.appendChild(p);
+    }
+
+    if (loadingNote) {
+      const statusP = document.createElement('p');
+      statusP.className = 'details-status';
+      statusP.textContent = loadingNote;
+      detailsPanel.appendChild(statusP);
+    } else if (paragraphs.length === 0) {
+      const emptyP = document.createElement('p');
+      emptyP.className = 'details-status';
+      emptyP.textContent = 'No extended preview available from this source.';
+      detailsPanel.appendChild(emptyP);
+    }
+
+    const originalLink = document.createElement('a');
+    originalLink.className = 'details-link';
+    originalLink.href = article.url;
+    originalLink.target = '_blank';
+    originalLink.rel = 'noopener noreferrer';
+    originalLink.textContent = `Read original at ${article.sourceName} ↗`;
+    detailsPanel.appendChild(originalLink);
+  };
+
+  expandBtn.addEventListener('click', async () => {
+    const isOpening = detailsPanel.hidden;
+    detailsPanel.hidden = !isOpening;
+    expandBtn.setAttribute('aria-expanded', String(isOpening));
+    expandBtn.classList.toggle('open', isOpening);
+    expandLabel.textContent = isOpening ? 'Less' : 'More';
+    card.classList.toggle('is-expanded', isOpening);
+
+    if (!isOpening) return;
+
+    const cachedFetched = articleDetailsCache.get(article.id);
+    if (cachedFetched && cachedFetched.length > 0) {
+      renderDetailsContent(cachedFetched);
+      return;
+    }
+
+    const baseText = (article.details || article.summary || '').trim();
+    const baseParas = baseText
+      ? baseText
+          .split(/\n{2,}/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : [];
+
+    if (baseText.length >= 280) {
+      renderDetailsContent(baseParas);
+      return;
+    }
+
+    renderDetailsContent(baseParas, 'Loading full overview…');
+    const fetched = await fetchArticleDetails(article.url, { mode: state.mode });
+    if (fetched.paragraphs.length > 0) {
+      articleDetailsCache.set(article.id, fetched.paragraphs);
+      if (!detailsPanel.hidden) {
+        renderDetailsContent(fetched.paragraphs);
+      }
+    } else if (!detailsPanel.hidden) {
+      renderDetailsContent(baseParas);
+    }
+  });
+
   return card;
 }
 
@@ -342,10 +444,11 @@ function renderArticles() {
     return;
   }
 
-  let items = state.articles;
+  let items = state.articles.filter((a) => !isVideoArticle({ title: a.title, url: a.url }));
   if (state.category === 'saved') {
     const q = state.query.trim().toLowerCase();
     items = state.bookmarks.filter((item) => {
+      if (isVideoArticle({ title: item.title, url: item.url })) return false;
       if (!q) return true;
       return `${item.title} ${item.summary} ${item.sourceName}`.toLowerCase().includes(q);
     });
@@ -386,7 +489,9 @@ function renderArticles() {
 }
 
 function applyStaticFilters() {
-  const unmuted = state.allStaticArticles.filter((a) => !state.mutedSources.has(a.sourceId));
+  const unmuted = state.allStaticArticles.filter(
+    (a) => !state.mutedSources.has(a.sourceId) && !isVideoArticle({ title: a.title, url: a.url }),
+  );
   const counts = { all: unmuted.length, tech: 0, streaming: 0, finance: 0 };
   for (const item of unmuted) {
     if (Object.hasOwn(counts, item.category)) {

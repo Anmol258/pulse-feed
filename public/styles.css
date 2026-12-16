@@ -688,13 +688,105 @@ body {
   background: var(--surface);
 }
 
+/* Expand Arrow & Inline Reader */
+.card-footer {
+  display: flex;
+  align-items: center;
+  margin-top: 10px;
+}
+
+.expand-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px 6px 6px;
+  margin-left: -6px;
+  min-height: 36px;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.expand-toggle:hover,
+.expand-toggle.open {
+  color: var(--text);
+  background: var(--surface);
+}
+
+.expand-chevron {
+  width: 15px;
+  height: 15px;
+  transition: transform 0.18s ease;
+}
+
+.expand-toggle.open .expand-chevron {
+  transform: rotate(180deg);
+  color: var(--accent);
+}
+
+.card-details {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-left: 2px solid var(--accent);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: var(--surface);
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.card-details[hidden] {
+  display: none;
+}
+
+.card-details p {
+  margin: 0 0 10px 0;
+  font-size: 0.93rem;
+  line-height: 1.62;
+  color: var(--text);
+}
+
+.card-details p:last-of-type {
+  margin-bottom: 12px;
+}
+
+.card-details .details-status {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--text-dim);
+}
+
+.details-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.details-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 /* Wire (Compact) Mode */
 .feed-compact .card {
   flex-direction: row;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
   padding: 12px 2px;
-  gap: 16px;
+  gap: 6px 16px;
 }
 
 .feed-compact .card:first-child {
@@ -711,6 +803,17 @@ body {
   flex: 1;
   min-width: 0;
   order: 1;
+}
+
+.feed-compact .card-footer {
+  flex-basis: 100%;
+  order: 3;
+  margin-top: 2px;
+}
+
+.feed-compact .card-details {
+  flex-basis: 100%;
+  order: 4;
 }
 
 .feed-compact .card-title {

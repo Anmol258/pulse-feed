@@ -7,7 +7,7 @@ import test from 'node:test';
 import { mergeScrapedArticles, scrapeFeedsInBrowser } from '../public/scraper.js';
 import { NewsAggregator } from '../src/aggregator.js';
 import { buildStaticSite } from '../src/build-static.js';
-import { parseHnAlgolia, parseRssOrAtom, sanitizeUrl } from '../src/parser.js';
+import { extractReadableArticle, parseHnAlgolia, parseRssOrAtom, sanitizeUrl } from '../src/parser.js';
 import { createServer } from '../src/server.js';
 
 const RSS_SAMPLE = `<?xml version="1.0" encoding="UTF-8"?>
@@ -311,6 +311,10 @@ test('server: REST endpoints, static index, and SSE live connected/update events
     const swRes = await fetch(`${baseUrl}/sw.js`);
     assert.equal(swRes.status, 200);
     assert.match(swRes.headers.get('content-type') || '', /application\/javascript/);
+
+    // 6. GET /api/article rejects private/localhost addresses (SSRF guard)
+    const ssrfRes = await fetch(`${baseUrl}/api/article?url=${encodeURIComponent('http://127.0.0.1:3000/')}`);
+    assert.equal(ssrfRes.status, 400);
   } finally {
     aggregator.stop();
     await new Promise((resolve) => server.close(resolve));
@@ -445,4 +449,92 @@ test('scraper: mergeScrapedArticles deduplicates across server and browser IDs',
   assert.equal(merged.length, 2);
   assert.equal(merged[0].title, 'Brand New Story');
   assert.deepEqual(newIds, ['browser-fnv-2']);
+});
+
+test('parser & scraper: excludes video entries and extracts rich multi-paragraph details', () => {
+  const mixedXml = `<?xml version="1.0" encoding="UTF-8"?>
+  <rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+    <channel>
+      <item>
+        <title>Watch: CEO Keynote Highlights</title>
+        <link>https://example.com/news/keynote</link>
+        <pubDate>Wed, 16 Dec 2026 12:00:00 GMT</pubDate>
+        <description>Video recap.</description>
+      </item>
+      <item>
+        <title>YouTube Creator Summit</title>
+        <link>https://www.youtube.com/watch?v=dQw4w9WgXcQ</link>
+        <pubDate>Wed, 16 Dec 2026 11:30:00 GMT</pubDate>
+        <description>Livestream replay</description>
+      </item>
+      <item>
+        <title>Market Analysis</title>
+        <link>https://example.com/videos/market-clip</link>
+        <pubDate>Wed, 16 Dec 2026 11:00:00 GMT</pubDate>
+        <description>Short clip</description>
+      </item>
+      <item>
+        <title>Chipmaker Expands Fab Capacity</title>
+        <link>https://example.com/tech/fab-expansion</link>
+        <pubDate>Wed, 16 Dec 2026 10:30:00 GMT</pubDate>
+        <description>Brief summary line.</description>
+        <content:encoded><![CDATA[
+          <p>First paragraph explains the new $4B expansion plan.</p>
+          <video src="https://example.com/clip.mp4"></video>
+          <iframe src="https://youtube.com/embed/abc"></iframe>
+          <p>Second paragraph covers supply timeline and customer commitments.</p>
+          <p>The post Chipmaker Expands Fab Capacity appeared first on Example Tech.</p>
+        ]]></content:encoded>
+      </item>
+    </channel>
+  </rss>`;
+
+  const rssItems = parseRssOrAtom(mixedXml, {
+    id: 'tech-feed',
+    name: 'Example Tech',
+    category: 'tech',
+  });
+  assert.equal(rssItems.length, 1);
+  assert.equal(rssItems[0].title, 'Chipmaker Expands Fab Capacity');
+  assert.equal(rssItems[0].summary, 'Brief summary line.');
+  assert.match(rssItems[0].details, /First paragraph explains the new \$4B expansion plan\./);
+  assert.match(rssItems[0].details, /Second paragraph covers supply timeline/);
+  assert.equal(rssItems[0].details.includes('appeared first on'), false);
+  assert.equal(rssItems[0].details.includes('<video'), false);
+  assert.equal(rssItems[0].details.includes('<iframe'), false);
+
+  const hnWithVideo = parseHnAlgolia(
+    {
+      hits: [
+        { objectID: '1', title: 'Demo Video', url: 'https://youtu.be/abc123', created_at: '2026-12-16T10:00:00Z' },
+        { objectID: '2', title: 'Ask HN: Postgres Tuning', url: null, story_text: '<p>Full question paragraph one.</p><p>Paragraph two details.</p>', created_at: '2026-12-16T10:00:00Z' },
+      ],
+    },
+    { id: 'hn-algolia', name: 'Hacker News', category: 'tech' },
+  );
+  assert.equal(hnWithVideo.length, 1);
+  assert.equal(hnWithVideo[0].title, 'Ask HN: Postgres Tuning');
+  assert.match(hnWithVideo[0].details, /Paragraph two details\./);
+});
+
+test('parser: extractReadableArticle strips nav/video/boilerplate and keeps article paragraphs', () => {
+  const html = `<!doctype html>
+  <html>
+    <head><meta name="description" content="Fallback meta description"></head>
+    <body>
+      <nav><p>Navigation link that should be stripped out completely here.</p></nav>
+      <article>
+        <p>The central bank announced a new liquidity framework aimed at stabilizing overnight funding markets across major regional institutions.</p>
+        <video src="https://example.com/embed.mp4"><p>Video fallback ignored</p></video>
+        <p>Please accept cookies to continue browsing our financial coverage and manage your preferences.</p>
+        <p>Analysts noted that bond yields eased slightly following the afternoon briefing, signaling calmer expectations for the first quarter.</p>
+      </article>
+      <footer><p>All rights reserved 2026 Example Financial Media Group.</p></footer>
+    </body>
+  </html>`;
+
+  const extracted = extractReadableArticle(html);
+  assert.equal(extracted.paragraphs.length, 2);
+  assert.match(extracted.paragraphs[0], /central bank announced a new liquidity framework/);
+  assert.match(extracted.paragraphs[1], /bond yields eased slightly/);
 });

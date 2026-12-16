@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pulsefeed-shell-v8';
+const CACHE_NAME = 'pulsefeed-shell-v9';
 const SHELL_ASSETS = [
   './',
   './styles.css',

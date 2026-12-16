@@ -4,6 +4,36 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { NewsAggregator } from './aggregator.js';
+import { extractReadableArticle, sanitizeUrl } from './parser.js';
+
+const USER_AGENT = 'PulseFeed/1.0 (+local-rss-reader)';
+const MAX_ARTICLE_BYTES = 500 * 1024;
+
+function isBlockedHostname(hostname) {
+  const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) return true;
+  if (
+    host === 'localhost' ||
+    host === '0.0.0.0' ||
+    host === '::1' ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) {
+    return true;
+  }
+  if (/^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^169\.254\./.test(host)) {
+    return true;
+  }
+  const m172 = host.match(/^172\.(\d+)\./);
+  if (m172) {
+    const second = Number(m172[1]);
+    if (second >= 16 && second <= 31) return true;
+  }
+  if (/^(?:fc|fd|fe80)/i.test(host)) {
+    return true;
+  }
+  return false;
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_PUBLIC_DIR = path.resolve(__dirname, '../public');
@@ -113,6 +143,46 @@ export function createServer({ aggregator, publicDir = DEFAULT_PUBLIC_DIR } = {}
           limit: reqUrl.searchParams.get('limit') || 100,
         });
         sendJson(res, 200, result);
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/api/article') {
+        const rawUrl = reqUrl.searchParams.get('url') || '';
+        const cleanUrl = sanitizeUrl(rawUrl);
+        if (!cleanUrl) {
+          sendJson(res, 400, { error: 'Valid http:// or https:// url is required.' });
+          return;
+        }
+        let parsedTarget;
+        try {
+          parsedTarget = new URL(cleanUrl);
+        } catch {
+          sendJson(res, 400, { error: 'Invalid URL.' });
+          return;
+        }
+        if (isBlockedHostname(parsedTarget.hostname)) {
+          sendJson(res, 400, { error: 'Private or local addresses are not allowed.' });
+          return;
+        }
+
+        try {
+          const upstream = await fetch(cleanUrl, {
+            headers: {
+              'User-Agent': USER_AGENT,
+              Accept: 'text/html,application/xhtml+xml,*/*;q=0.8',
+            },
+            signal: AbortSignal.timeout(8000),
+          });
+          if (!upstream.ok) {
+            sendJson(res, 200, { paragraphs: [], text: '' });
+            return;
+          }
+          const rawText = await upstream.text();
+          const html = rawText.length > MAX_ARTICLE_BYTES ? rawText.slice(0, MAX_ARTICLE_BYTES) : rawText;
+          sendJson(res, 200, extractReadableArticle(html));
+        } catch {
+          sendJson(res, 200, { paragraphs: [], text: '' });
+        }
         return;
       }
 
